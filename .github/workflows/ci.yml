@@ -50,7 +50,7 @@ jobs:
       - name: Derleme (kurulabilirlik)
         run: python -m pip install --no-deps --no-build-isolation .
 
-      # DOGRULANMADI: arsiv bicimi (tar.gz, kokte `betterleaks`) ve `git --log-opts` bayraklari (gitleaks uyumu)
+      # v2.0.3: aralik `--revision` ile (gitleaks bayraklari yok). Arsiv bicimi (tar.gz, kokte `betterleaks`) dogrulandi.
       - name: Betterleaks (sir taramasi)
         env:
           BETTERLEAKS_URL: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
@@ -68,7 +68,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/betterleaks.tar.gz" -C "$RUNNER_TEMP" betterleaks
           aralik="$ARALIK_BAS..$ARALIK_SON"
           if ! git cat-file -e "$ARALIK_BAS^{commit}" 2>/dev/null; then aralik="$ARALIK_SON"; fi
-          "$RUNNER_TEMP/betterleaks" git --redact --log-opts="$aralik" .
+          "$RUNNER_TEMP/betterleaks" git --redact=100 --revision="$aralik" .
 
       - name: Bagimlilik denetimi
         run: pip-audit -r requirements-ci.txt
