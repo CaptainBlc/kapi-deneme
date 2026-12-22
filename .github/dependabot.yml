@@ -1,0 +1,10 @@
+# Yalniz aksiyon SHA'larini guncel tutmak icin (spec 10.3). Python guvenlik guncellemeleri depo ayarindan (A7).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message: # baslik "ci(deps): ..." olur; kapinin BASLIK kuralini gecer
+      prefix: ci
+      include: scope

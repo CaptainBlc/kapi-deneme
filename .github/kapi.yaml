@@ -1,0 +1,36 @@
+# merge-gate ayari (ana spec 6.5; ozerk spec 10). KILITLI YOL: yalniz Batuhan degistirir.
+# Doldurulmamis yer tutucu ya da bilinmeyen anahtar -> AYAR-HATASI (kapi KIRMIZI).
+surum: 2
+sahip: 'CaptainBlc'    # DOLDUR: Batuhan'in GitHub kullanici adi
+bot: ''                        # D3b'den itibaren: '<app-adi>[bot]'
+seviye: S1                     # holding portfoy.yaml ile ayni tutulur
+ana_dal: main
+plan_dosyasi: plan.md          # degisirse merge-gate.yml sparse-checkout da degisir
+dal_deseni: '^ajan/[a-z0-9-]+/d[0-9]{2}-[a-z0-9-]+$'
+boyut: { hedef: 200, tavan: 400 }
+kilitli_yollar: ['.github/**', '**/.claude/**', '**/CLAUDE.md', '**/CLAUDE.local.md', '**/AGENTS.md',
+                 '**/.mcp.json', '**/CODEOWNERS', '**/.gitattributes', '.gitmodules',
+                 '.betterleaks.toml', '.gitleaks.toml', '.pre-commit-config.yaml',
+                 '.vscode/**', '.devcontainer/**', '.idea/**', '**/.npmrc',
+                 '**/sitecustomize.py', '**/usercustomize.py', '**/*.pth',
+                 '**/.envrc', '**/GEMINI.md', '**/.cursorrules', '**/.windsurfrules']
+hassas_yollar: ['plan*.md', 'spec*.md', 'intent/**', '**/migrations/**', '**/schema*',
+                'Dockerfile', 'docker-compose*.yml', 'eas.json', 'app.json', 'magaza/**']
+                # urune ozel: auth, odeme, kisisel veri modulleri buraya eklenir
+bagimlilik_dosyalari: ['pyproject.toml', 'requirements*.txt', 'uv.lock', 'poetry.lock', 'uv.toml',
+                       'package.json', 'package-lock.json', 'pnpm-lock.yaml', '**/setup.py']
+kalite_ayar_dosyalari: ['**/conftest.py', 'pytest.ini', 'tox.ini', 'setup.cfg', 'noxfile.py',
+                        '.coveragerc', 'ruff.toml', '.ruff.toml', 'mypy.ini', '.mypy.ini', 'pyproject.toml']
+test_yollari: ['tests/**', '**/test_*.py', '**/*_test.py', '**/*.test.ts', '**/*.spec.ts']
+test_tanim_desenleri: ['^\s*def test_', '^\s*async def test_', '^\s*(it|test)\(']
+skip_desenleri: ['pytest\.mark\.skip', 'pytest\.skip\(', 'xfail', 'unittest\.skip', '\.skip\(', '\bxit\(', '\.only\(',
+                 'importorskip', 'xdescribe\(', 'xtest\(', '\.todo\(', '\.fixme\(', 'expectedFailure',
+                 '__test__\s*=\s*False']
+sayim_disi: ['**/*.lock', 'uv.lock', 'poetry.lock', 'package-lock.json', '**/generated/**']
+izin_listesi:
+  docs: ['docs/**', 'README.md']
+# S2 izin listesi alanlari. Yorumda kaldikca ilgili kategori KAPALIDIR (ozerk spec 10).
+# docs_uzantilari: ['.md', '.png', '.jpg']
+# yayin_yollari: []            # yayinlanan klasorler; `[]` = "yayin yolu yok" beyani
+# test_kokleri: ['tests/**']
+# test_dosya_desenleri: []     # dosya adi globu; kodda sabit tabana EK
