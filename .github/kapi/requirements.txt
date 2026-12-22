@@ -1,0 +1,5 @@
+# merge-gate (Actions) bagimliligi: yalniz PyYAML. Surum ve hash holding requirements.txt ile ayni (test esitler). ASCII.
+# pyyaml-6.0.5-cp311-cp311-manylinux2014_x86_64...whl ve ...win_amd64.whl (Python 3.11; workflow 3.11 kurar)
+PyYAML==6.0.5 \
+    --hash=sha256:de71486f7196b2a0300b1df9688baefd98f4795ef18d9b67d0b284a62bec6fae \
+    --hash=sha256:7a96540ef91a14000deb0c261d0cd4e4c8c68615bcee32fbfbcdf3a61cee7b89
