@@ -1,0 +1,50 @@
+# merge-gate - birlestirme kapisi (ana spec 5.2). KILITLI YOL: yalniz Batuhan degistirir.
+# pull_request_target: bu dosya ve kapi kodu HER ZAMAN varsayilan daldan gelir. PR dali HIC checkout edilmez;
+# PR'in kodu calismaz, yalniz GitHub API'den veri olarak okunur.
+# Is adi = zorunlu kontrol adi. "if:" ve "paths:" YOK (atlanan is "gecti" sayilir).
+name: merge-gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: merge-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  merge-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Yalniz ana dalin kapi dosyalari
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          # kapi.yaml `plan_dosyasi` plan.md degilse buradaki satir da degisir
+          sparse-checkout: |
+            /.github/kapi/
+            /.github/kapi.yaml
+            /plan.md
+
+      - name: Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: PyYAML (sabit surum + hash)
+        run: "python -I -m pip install --require-hashes --only-binary=:all: -r .github/kapi/requirements.txt"
+
+      - name: Kapi
+        run: python -I -B .github/kapi/kapi.py --github
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMARASI: ${{ github.event.pull_request.number }}
+          DEPO: ${{ github.repository }}

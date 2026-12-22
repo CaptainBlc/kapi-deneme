@@ -1,0 +1,74 @@
+# ci - PR kodunu CALISTIRIR; bu yuzden dusuk yetkili `pull_request` (token salt okur, sir yok). KILITLI YOL.
+# Is adi = zorunlu kontrol adi; "if:" ve "paths:" YOK.
+# URUNUN SAGLAMASI GEREKEN: kokte `requirements-ci.txt` (sabit surum + hash: ruff, mypy, pytest, pip-audit,
+# derleme araci ve urunun calisma bagimliliklari). Yoksa kurulum adimi KIRMIZI durur.
+# DOLDURULACAK: Betterleaks adresi ve SHA-256 (resmi surum sayfasindan). Doldurulmadan is KIRMIZI durur.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # sir taramasi PR'in commit araligini okur
+
+      - name: Python 3.11
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+
+      - name: Bagimliliklar (sabit surum + hash)
+        run: "python -m pip install --require-hashes --only-binary=:all: -r requirements-ci.txt"
+
+      - name: Lint
+        run: |
+          ruff check --no-cache .
+          ruff format --no-cache --check .
+
+      - name: Tip denetimi
+        run: mypy --no-incremental .
+
+      - name: Test
+        run: python -m pytest -p no:cacheprovider
+
+      - name: Derleme (kurulabilirlik)
+        run: python -m pip install --no-deps --no-build-isolation .
+
+      # DOGRULANMADI: arsiv bicimi (tar.gz, kokte `betterleaks`) ve `git --log-opts` bayraklari (gitleaks uyumu)
+      - name: Betterleaks (sir taramasi)
+        env:
+          BETTERLEAKS_URL: https://github.com/betterleaks/betterleaks/releases/download/v2.0.3/betterleaks_2.0.3_linux_x64.tar.gz
+          BETTERLEAKS_SHA256: 08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac
+          ARALIK_BAS: ${{ github.event.pull_request.base.sha || github.event.before }}
+          ARALIK_SON: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$BETTERLEAKS_URL" =~ ^https://github\.com/ || ! "$BETTERLEAKS_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Betterleaks surumu ve SHA-256 doldurulmadi: tarama YOK, is kirmizi."
+            exit 1
+          fi
+          curl -fsSL --proto '=https' -o "$RUNNER_TEMP/betterleaks.tar.gz" "$BETTERLEAKS_URL"
+          echo "$BETTERLEAKS_SHA256  $RUNNER_TEMP/betterleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/betterleaks.tar.gz" -C "$RUNNER_TEMP" betterleaks
+          aralik="$ARALIK_BAS..$ARALIK_SON"
+          if ! git cat-file -e "$ARALIK_BAS^{commit}" 2>/dev/null; then aralik="$ARALIK_SON"; fi
+          "$RUNNER_TEMP/betterleaks" git --redact --log-opts="$aralik" .
+
+      - name: Bagimlilik denetimi
+        run: pip-audit -r requirements-ci.txt
