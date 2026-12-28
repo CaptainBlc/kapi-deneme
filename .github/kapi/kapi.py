@@ -9,7 +9,7 @@ ASIL KAYNAK: `holding/araclar/kapi/`. Ürün deposuna `.github/kapi/` altına `k
     `OkumaHatasi` (çıkış 2): fail-closed. Okuyucunun alan varsayımları gerçek yanıtla DOĞRULANMADI.
 
 PR'ın kodu hiçbir zaman çalıştırılmaz; PR'dan gelen her metin yalnız veridir (düzenli ifade taraması).
-Çıkış kodu: TAMAM 0, İNSAN/RET 1, iç hata 2.
+Çıkış kodu: TAMAM 0, İNSAN/RET 1, iç hata 2; PR'sız ön kapıda engelsiz 3 (0 DEĞİL: onay değildir).
 """
 
 from __future__ import annotations
@@ -374,12 +374,67 @@ def degerlendir(
     if kotu_commit:
         ekle("KARISIK-YAZAR", "INSAN", "commit yazarı/işleyeni PR yazarından farklı ya da okunamadı")
 
+    yamalar = [_yama_coz(d) for d in dosyalar]
+    sayilan = _dosya_kurallari(dosyalar, yamalar, ayar, ajan, ekle)
+
+    # Spec §6.3 tanımı ile vaka 42c çatışıyor: App'in commit'i bir Dependabot PR'ını "ajan PR'ı" yapar, ama 42c RET
+    # değil İNSAN bekler. Yalnız bu durumda ajan PR BİÇİM kuralları (dal adı, dilim) uygulanmaz; kilitli yol RET kalır.
+    bicimsiz = _ayni(pr.yazar, "dependabot[bot]") and not _ajan_pr_mi(pr, [], ayar)
+    dilim = None
+    if ajan and not bicimsiz:
+        if re.fullmatch(ayar["dal_deseni"], pr.bas_dal) is None:
+            ekle("DAL-ADI", "RET", "ajan dalı dal_deseni'ne uymuyor")
+        kimlikler = set(_DILIM_SATIRI.findall(pr.govde.replace("\r", "")))
+        adaylar = [p for p in _izin.plan_ayristir(plan_metni or "") if p.kimlik in kimlikler and not p.gorunmez]
+        if len(kimlikler) != 1 or not adaylar:
+            ekle("DILIM", "RET", "gövdede tek `Dilim: Dnn` satırı yok ya da main'deki planda böyle bir dilim yok")
+        else:
+            dilim = adaylar[0]
+            if dilim.etiket_hatasi or {"platform", "hassas"} & set(dilim.etiketler):
+                ekle("DILIM-ETIKET", "INSAN", f"{dilim.kimlik}: platform/hassas ya da bozuk etiket")
+    if ajan:
+        k = onay_kurali
+        if ayar["seviye"] == "S1" and not (
+            k.okundu and k.onay_sayisi >= 1 and k.bayat_onayi_dusur and k.son_push_onayi
+        ):
+            ekle("ONAY-KURALI", "INSAN", "ana dalın onay kuralı okunamadı ya da eksik")
+
+    kategori, nedenler = _izin_karari(dosyalar, yamalar, dilim, ayar)
+    if ajan and ayar["seviye"] == "S2":
+        if s2_dusurme:
+            kategori, nedenler = None, ("GECMIS-OKUNMADI",)
+        if kategori is None:
+            ekle("IZIN-LISTESI", "INSAN", "S2 izin listesinde değil: " + ", ".join(nedenler))
+
+    agirliklar = {b.agirlik for b in bulgular}
+    onayli = False
+    if "INSAN" in agirliklar and "RET" not in agirliklar:
+        sahipten = [i for i in incelemeler if _ayni(i.yazar, sahip)]  # API sırası; zaman damgası okunmaz
+        onayli = bool(sahipten) and sahipten[-1].durum == "APPROVED" and sahipten[-1].commit_id == pr.bas_sha
+        if not onayli and not ajan and _ayni(pr.yazar, sahip):
+            beklenen = f"/onayla {pr.bas_sha[:12]}"
+            onayli = any(_ayni(y.yazar, sahip) and y.govde.strip() == beklenen for y in yorumlar)
+
+    if "RET" in agirliklar:
+        sonuc = "RET"
+    elif "INSAN" in agirliklar and not onayli:
+        sonuc = "INSAN"
+    else:
+        sonuc = "TAMAM"
+    if agirliklar - {"UYARI"}:
+        kategori = None
+    return Karar(sonuc, tuple(bulgular), kategori, sayilan, onayli)
+
+
+def _dosya_kurallari(
+    dosyalar: list[Dosya], yamalar: list[tuple], ayar: dict, ajan: bool, ekle: Callable[..., None]
+) -> int:
+    """Yalnız diff'ten çıkan kurallar (yol, test, gizli karakter, boyut). Dönen: sayılan satır."""
     kilitli = (*_izin.KILITLI_TABAN, *ayar["kilitli_yollar"])  # ayar tabanı daraltamaz
     hassas = (*_izin.HASSAS_TABAN, *ayar["hassas_yollar"], ayar["plan_dosyasi"])
     testler = ayar["test_yollari"]
     tanimlar = [re.compile(x) for x in ayar["test_tanim_desenleri"]]
     atlamalar = [re.compile(x) for x in ayar["skip_desenleri"]]
-    yamalar = [_yama_coz(d) for d in dosyalar]
     sayilan = 0
 
     for d, (eklenen, silinen, tam) in zip(dosyalar, yamalar):
@@ -436,54 +491,7 @@ def degerlendir(
         ekle("BOYUT", "INSAN", f"sayılan satır {sayilan} > {ayar['boyut']['tavan']}")
     elif sayilan > ayar["boyut"]["hedef"]:
         ekle("BOYUT", "UYARI", f"sayılan satır {sayilan} > {ayar['boyut']['hedef']}")
-
-    # Spec §6.3 tanımı ile vaka 42c çatışıyor: App'in commit'i bir Dependabot PR'ını "ajan PR'ı" yapar, ama 42c RET
-    # değil İNSAN bekler. Yalnız bu durumda ajan PR BİÇİM kuralları (dal adı, dilim) uygulanmaz; kilitli yol RET kalır.
-    bicimsiz = _ayni(pr.yazar, "dependabot[bot]") and not _ajan_pr_mi(pr, [], ayar)
-    dilim = None
-    if ajan and not bicimsiz:
-        if re.fullmatch(ayar["dal_deseni"], pr.bas_dal) is None:
-            ekle("DAL-ADI", "RET", "ajan dalı dal_deseni'ne uymuyor")
-        kimlikler = set(_DILIM_SATIRI.findall(pr.govde.replace("\r", "")))
-        adaylar = [p for p in _izin.plan_ayristir(plan_metni or "") if p.kimlik in kimlikler and not p.gorunmez]
-        if len(kimlikler) != 1 or not adaylar:
-            ekle("DILIM", "RET", "gövdede tek `Dilim: Dnn` satırı yok ya da main'deki planda böyle bir dilim yok")
-        else:
-            dilim = adaylar[0]
-            if dilim.etiket_hatasi or {"platform", "hassas"} & set(dilim.etiketler):
-                ekle("DILIM-ETIKET", "INSAN", f"{dilim.kimlik}: platform/hassas ya da bozuk etiket")
-    if ajan:
-        k = onay_kurali
-        if ayar["seviye"] == "S1" and not (
-            k.okundu and k.onay_sayisi >= 1 and k.bayat_onayi_dusur and k.son_push_onayi
-        ):
-            ekle("ONAY-KURALI", "INSAN", "ana dalın onay kuralı okunamadı ya da eksik")
-
-    kategori, nedenler = _izin_karari(dosyalar, yamalar, dilim, ayar)
-    if ajan and ayar["seviye"] == "S2":
-        if s2_dusurme:
-            kategori, nedenler = None, ("GECMIS-OKUNMADI",)
-        if kategori is None:
-            ekle("IZIN-LISTESI", "INSAN", "S2 izin listesinde değil: " + ", ".join(nedenler))
-
-    agirliklar = {b.agirlik for b in bulgular}
-    onayli = False
-    if "INSAN" in agirliklar and "RET" not in agirliklar:
-        sahipten = [i for i in incelemeler if _ayni(i.yazar, sahip)]  # API sırası; zaman damgası okunmaz
-        onayli = bool(sahipten) and sahipten[-1].durum == "APPROVED" and sahipten[-1].commit_id == pr.bas_sha
-        if not onayli and not ajan and _ayni(pr.yazar, sahip):
-            beklenen = f"/onayla {pr.bas_sha[:12]}"
-            onayli = any(_ayni(y.yazar, sahip) and y.govde.strip() == beklenen for y in yorumlar)
-
-    if "RET" in agirliklar:
-        sonuc = "RET"
-    elif "INSAN" in agirliklar and not onayli:
-        sonuc = "INSAN"
-    else:
-        sonuc = "TAMAM"
-    if agirliklar - {"UYARI"}:
-        kategori = None
-    return Karar(sonuc, tuple(bulgular), kategori, sayilan, onayli)
+    return sayilan
 
 
 # --- GitHub okuyucusu (alan adları DOĞRULANMADI: gerçek API yanıtı henüz alınmadı) -----------
@@ -695,12 +703,31 @@ def _ozet_yaz(ortam: Any, metin: str) -> None:
 # --- CLI -------------------------------------------------------------------------------------
 
 
-def _gh_al(yol: str) -> tuple[int, Any]:
-    """`--yerel`: `gh api` ile GET. Çalışma klasöründeki bir `gh` kabul edilmez (Windows arama sırası)."""
-    gh = shutil.which("gh")
-    if not gh or not os.path.isabs(gh) or Path(gh).resolve().parent == Path.cwd().resolve():
-        raise OkumaHatasi("gh bulunamadı")
-    s = subprocess.run([gh, "api", yol.lstrip("/")], capture_output=True, timeout=60)
+def _app_token_modulu() -> Any:
+    """Yalnız holding kopyasının yanında (`araclar/kimlik`) vardır. Tembel: `--github` ve ürün CI'ı hiç yüklemez."""
+    yol = _KLASOR.parent / "kimlik" / "app_token.py"
+    if _KLASOR.parent.name != "araclar" or not yol.is_file():
+        raise OkumaHatasi("--yerel PR kipi yalnız holding kopyasından çalışır (App kimliği yok)")
+    ad = "araclar.kimlik.app_token"
+    if ad not in sys.modules:
+        modul = importlib.util.module_from_spec(importlib.util.spec_from_file_location(ad, yol))
+        sys.modules[ad] = modul
+        exec(compile(yol.read_bytes(), str(yol), "exec"), modul.__dict__)
+    return sys.modules[ad]
+
+
+def _calistirilabilir(ad: str, disinda: Path | None = None) -> str:
+    """Aracın mutlak yolu. Çalışma klasöründeki ya da `disinda` altındaki kopya kabul edilmez (Windows)."""
+    exe = shutil.which(ad)
+    if not exe or not os.path.isabs(exe) or Path(exe).resolve().parent == Path.cwd().resolve() \
+            or (disinda is not None and disinda.resolve() in Path(exe).resolve().parents):
+        raise OkumaHatasi(f"{ad} bulunamadı")
+    return exe
+
+
+def _gh_al(yol: str, env: dict[str, str]) -> tuple[int, Any]:
+    """`gh api` ile GET; kimlik yalnız verilen `env`den gelir."""
+    s = subprocess.run([_calistirilabilir("gh"), "api", yol.lstrip("/")], capture_output=True, timeout=60, env=env)
     if s.returncode != 0:
         m = re.search(rb"HTTP (\d{3})", s.stderr)
         return (int(m[1]) if m else 0), None
@@ -708,6 +735,135 @@ def _gh_al(yol: str) -> tuple[int, Any]:
         return 200, json.loads(s.stdout.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
         return 200, None
+
+
+def _yerel_okuyucu(depo: str) -> Al:
+    """ANAYASA 11: ürün deposu yalnız App token'ıyla okunur (yalnız aktif depoya daraltılmış).
+
+    Token alınamazsa hata: `gh`nin kayıtlı kimliğine ya da ortamdaki token'a GERİ DÜŞÜLMEZ.
+    """
+    kimlik = _app_token_modulu()
+    try:
+        kime = kimlik.hedef()
+        if depo.casefold() != kime.depo.casefold():
+            raise OkumaHatasi("--depo aktif ürün deposu değil")
+        token = kimlik.token_al(kime)
+    except kimlik.KimlikHatasi as hata:  # metni sabit neden kodudur; sır taşımaz
+        raise OkumaHatasi(f"App token'ı alınamadı: {hata}") from None
+    if not token:
+        raise OkumaHatasi("App token'ı alınamadı: bos")
+    env = kimlik.ortak._gh_env()  # dış GH_*, proxy, CA değişkenleri atılmış
+    for ad in [a for a in env if a.upper() in ("GITHUB_TOKEN", "DEBUG")]:
+        del env[ad]
+    env["GH_TOKEN"] = token
+    return lambda yol: _gh_al(yol, env)
+
+
+# --- PR'sız ön kapı (özet: spec §7.2 adım 6, "henüz PR yoksa dal diff'iyle") ------------------
+
+ON_KAPI_TEMIZ = "ON-KAPI-TEMIZ"  # bilerek "TAMAM" değil: birleştirici ve merge-gate bunu onay sayamaz
+ON_KAPI_TEMIZ_CIKIS = 3
+# PR'a, kimliğe ya da sunucuya bağlı kurallar: ön kapıda ÖLÇÜLMEZ, geçmiş sayılmaz.
+ON_KAPI_DISI = ("HEDEF-DAL", "TASLAK", "BAYAT-CALISMA", "BASLIK", "DIS-DEPO", "YAZAR", "KARISIK-YAZAR", "DILIM",
+                "DILIM-ETIKET", "ONAY-KURALI", "IZIN-LISTESI")
+_GIT_DIFF = ("diff", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short",
+             "--ignore-submodules=none", "-M")
+_DURUM_HARFI = {"A": "added", "M": "modified", "D": "removed", "R": "renamed", "C": "copied", "T": "changed"}
+
+
+def _git(kok: Path, *args: str) -> str:
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    s = subprocess.run(
+        [_calistirilabilir("git", kok), "--no-replace-objects", "--literal-pathspecs", "-C", str(kok),
+         "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", *args],
+        capture_output=True, timeout=120, env=env, stdin=subprocess.DEVNULL,
+    )
+    if s.returncode != 0:
+        komut = next(a for a in args if not a.startswith("-"))
+        raise OkumaHatasi(f"git {komut} başarısız")
+    return s.stdout.decode("utf-8", errors="surrogateescape")
+
+
+def _dal_dosyalari(kok: Path, taban: str, bas: str) -> list[Dosya]:
+    """`taban..bas` farkını PR dosya listesiyle aynı biçime çevirir (yalnız commit'lenmiş içerik)."""
+    sayilar: dict[str, tuple[int, int]] = {}
+    parcalar = iter(_git(kok, *_GIT_DIFF, "--numstat", "-z", taban, bas, "--").split("\0"))
+    for parca in parcalar:
+        if not parca:
+            continue
+        eklenen, silinen, ad = parca.split("\t", 2)
+        if not ad:  # yeniden adlandırma: eski ve yeni ad ayrı alanlarda
+            next(parcalar)
+            ad = next(parcalar)
+        sayilar[ad] = (0, 0) if eklenen == "-" else (int(eklenen), int(silinen))  # "-": ikili dosya
+
+    dosyalar: list[Dosya] = []
+    parcalar = iter(_git(kok, *_GIT_DIFF, "--name-status", "-z", taban, bas, "--").split("\0"))
+    for parca in parcalar:
+        if not parca:
+            continue
+        durum = _DURUM_HARFI.get(parca[0])
+        if durum is None:
+            raise OkumaHatasi("git dosya durumu bilinmiyor")
+        onceki = next(parcalar) if durum in ("renamed", "copied") else None
+        ad = next(parcalar)
+        yama = None
+        if len(dosyalar) < _izin.DOSYA_SINIRI:  # sınırda kural zaten İNSAN üretir
+            cikti = _git(kok, *_GIT_DIFF, "--unified=3", taban, bas, "--", *([onceki, ad] if onceki else [ad]))
+            i = cikti.find("\n@@")
+            yama = None if i < 0 else cikti[i + 1:].removesuffix("\n")
+        eklenen, silinen = sayilar.get(ad, (0, 0))
+        dosyalar.append(Dosya(ad, durum, eklenen, silinen, yama, onceki if durum == "renamed" else None))
+    return dosyalar
+
+
+def on_kapi(dal_yolu: str, ayar: dict) -> dict:
+    """PR açılmadan dalın diff'ine dosya kuralları + dal adı. Sonuç RET | INSAN | ON-KAPI-TEMIZ; onay DEĞİL."""
+    kok = Path(dal_yolu).resolve()
+    ust = _git(kok, "rev-parse", "--show-toplevel").strip()
+    if Path(ust).resolve() != kok:
+        raise OkumaHatasi("--dal-yolu bir git çalışma ağacının kökü olmalı")
+    if _git(kok, "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none").strip():
+        raise OkumaHatasi("çalışma ağacında commit'lenmemiş değişiklik var: ön kapı yalnız commit'lenmişi ölçer")
+    ref = _git(kok, "symbolic-ref", "HEAD").strip()
+    if not ref.startswith("refs/heads/"):
+        raise OkumaHatasi("HEAD bir dalda değil")
+    dal = ref.removeprefix("refs/heads/")
+    bas = _git(kok, "rev-parse", "--verify", "HEAD^{commit}").strip()
+    ana = _git(kok, "rev-parse", "--verify", f"refs/remotes/origin/{ayar['ana_dal']}^{{commit}}").strip()
+    taban = _git(kok, "merge-base", ana, bas).strip()
+    dosyalar = _dal_dosyalari(kok, taban, bas)
+    if not dosyalar:
+        raise OkumaHatasi("dalda ana dala göre commit yok")
+
+    bulgular: list[Bulgu] = []
+
+    def ekle(kod: str, agirlik: str, mesaj: str, dosya: str | None = None) -> None:
+        bulgular.append(Bulgu(kod, agirlik, mesaj, dosya))
+
+    if re.fullmatch(ayar["dal_deseni"], dal) is None:
+        ekle("DAL-ADI", "RET", "ajan dalı dal_deseni'ne uymuyor")
+    sayilan = _dosya_kurallari(dosyalar, [_yama_coz(d) for d in dosyalar], ayar, True, ekle)
+    agirliklar = {b.agirlik for b in bulgular}
+    sonuc = "RET" if "RET" in agirliklar else "INSAN" if "INSAN" in agirliklar else ON_KAPI_TEMIZ
+    return _on_kapi_sonucu(sonuc, bulgular, sayilan, dal=dal, taban_sha=taban, bas_sha=bas)
+
+
+def _on_kapi_sonucu(sonuc: str, bulgular: list[Bulgu], sayilan: int, **ek: str) -> dict:
+    karar = asdict(Karar(sonuc, tuple(bulgular), None, sayilan, False))
+    return {"on_kapi": True, "uyari": "ÖN KAPI: onay değildir; PR'a bağlı kurallar ölçülmedi", **karar, **ek,
+            "denetlenmeyen": list(ON_KAPI_DISI)}
+
+
+def _on_kapi_calistir(args: argparse.Namespace) -> dict:
+    if not (args.yerel and args.ayar and not args.depo and args.pr is None and not args.plan):
+        raise OkumaHatasi("kullanım: kapi.py --yerel --dal-yolu <worktree> --ayar <kapi.yaml>")
+    metin = _oku_metin(Path(args.ayar))
+    ayar, hatalar = ayar_yukle(metin) if metin is not None else (None, ["kapi.yaml okunamadı"])
+    if ayar is None:
+        return _on_kapi_sonucu("RET", [Bulgu("AYAR-HATASI", "RET", "; ".join(hatalar))], 0)
+    return on_kapi(args.dal_yolu, ayar)
 
 
 def _oku_metin(yol: Path) -> str | None:
@@ -747,7 +903,7 @@ def _calistir(args: argparse.Namespace, ortam: Any, al: Al | None) -> Karar:
         if not args.depo or args.pr is None:
             raise OkumaHatasi("--yerel için --depo ve --pr gerekli")
         depo, numara = args.depo, args.pr
-        al = al or _gh_al
+        al = al or _yerel_okuyucu(depo)
 
     plan_yolu = Path(args.plan) if args.plan else _KLASOR.parent.parent / ayar["plan_dosyasi"]
     g = girdi_oku(al, depo, numara, ayar["ana_dal"], olay_bas_sha=olay_bas_sha, modlar=ayar["seviye"] == "S2")
@@ -766,6 +922,7 @@ def main(argv: list[str] | None = None, ortam: Any = None, al: Al | None = None)
     ap.add_argument("--pr", type=int)
     ap.add_argument("--ayar")
     ap.add_argument("--plan")
+    ap.add_argument("--dal-yolu", help="yalnız --yerel: PR'sız ön kapı")
     args = ap.parse_args(argv)
     for akis in (sys.stdout, sys.stderr):
         if hasattr(akis, "reconfigure"):
@@ -780,6 +937,10 @@ def main(argv: list[str] | None = None, ortam: Any = None, al: Al | None = None)
         # G-17: bundan sonraki `::...::` dizileri workflow komutu olarak işlenmez.
         print(f"::stop-commands::{secrets.token_hex(16)}", flush=True)
     try:
+        if args.dal_yolu is not None:
+            veri = _on_kapi_calistir(args)
+            print(json.dumps(veri, ensure_ascii=True, indent=2))
+            return ON_KAPI_TEMIZ_CIKIS if veri["sonuc"] == ON_KAPI_TEMIZ else 1
         karar = _calistir(args, ortam, al)
         if args.github:
             _ozet_yaz(ortam, ozet_metni(karar))
