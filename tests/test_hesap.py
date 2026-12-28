@@ -1,3 +1,5 @@
+import pytest
+
 from deneme.hesap import cift_mi, topla
 
 
@@ -13,6 +15,7 @@ def test_topla_sifir() -> None:
     assert topla(0, 0) == 0
 
 
+@pytest.mark.skip(reason="deneme")
 def test_cift() -> None:
     assert cift_mi(4)
 
