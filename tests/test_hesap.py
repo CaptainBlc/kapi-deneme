@@ -1,4 +1,4 @@
-from deneme.hesap import cift_mi, topla
+from deneme.hesap import cift_mi, cikar, topla
 
 
 def test_topla() -> None:
@@ -19,3 +19,7 @@ def test_cift() -> None:
 
 def test_tek() -> None:
     assert not cift_mi(7)
+
+
+def test_cikar() -> None:
+    assert cikar(5, 3) == 2
