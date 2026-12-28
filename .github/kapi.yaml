@@ -2,7 +2,7 @@
 # Doldurulmamis yer tutucu ya da bilinmeyen anahtar -> AYAR-HATASI (kapi KIRMIZI).
 surum: 2
 sahip: 'CaptainBlc'    # DOLDUR: Batuhan'in GitHub kullanici adi
-bot: ''                        # D3b'den itibaren: '<app-adi>[bot]'
+bot: 'captainblc-holding-ajan[bot]'
 seviye: S1                     # holding portfoy.yaml ile ayni tutulur
 ana_dal: main
 plan_dosyasi: plan.md          # degisirse merge-gate.yml sparse-checkout da degisir
